@@ -34,9 +34,11 @@ The demo uses synthetic coordinates. It does not open the touchpad or change set
 | System | Desktop target | Installation | Validation |
 |---|---|---|---|
 | Fedora Workstation | GNOME 51 | Source installer | Original development environment. Beta tests run on Fedora |
-| Ubuntu 24.04 and 26.04 | GNOME | Debian package or source | Needs desktop and hardware testing |
-| Kali Rolling | Xfce on X11 or GNOME | Same Debian package or source | Needs desktop and hardware testing |
-| Arch Linux | GNOME or Xfce on X11 | Local PKGBUILD or source | Needs native build and hardware testing |
+| Ubuntu 24.04 and 26.04 | GNOME | Debian package or source | 86 Python tests, GNOME JS checks and package build passed on 24.04. 26.04 is untested |
+| Kali Rolling | Xfce on X11 or GNOME | Same Debian package or source | Package installation and demo passed in a Kali container |
+| Arch Linux | GNOME or Xfce on X11 | Arch package, local PKGBUILD or source | Native build, installation and demo passed in an Arch container |
+
+The [automated checks](https://github.com/V4nQu15h3r/EdgePad/actions/workflows/build.yml) use simulated input. Real touchpads and live desktop sessions on Ubuntu, Kali and Arch still need testing.
 
 GNOME Shell 46–51 are declared targets for the extension. Desktop APIs vary across releases. Xfce uses system notifications and can switch workspaces through wmctrl on X11. For other sessions, stick to the demo. KDE, virtual mice and external trackpads are outside the current beta.
 
@@ -45,6 +47,8 @@ GNOME Shell 46–51 are declared targets for the extension. Desktop APIs vary ac
 ## Install
 
 Choose one method. Run setup from your desktop terminal as your normal account. Quit any earlier EdgePad instance first. Keep the same installation method for upgrades.
+
+**Download a package.** Sign in to GitHub, open the latest successful [package build](https://github.com/V4nQu15h3r/EdgePad/actions/workflows/build.yml) on `main`, and scroll to **Artifacts**. Download `edgepad-deb` for Ubuntu or Kali, or `edgepad-arch` for Arch. Unzip the download and open a terminal in that folder. If the artifacts have expired, use the source instructions below.
 
 ### From source on any of the four distributions
 
@@ -66,7 +70,14 @@ edgepad --setup
 
 ### Arch Linux
 
-Install the standard base-devel build tools if needed. Run the following from the source directory as your normal user.
+From the extracted artifact directory, run the following commands.
+
+```sh
+sudo pacman -U ./edgepad-3.2.0beta1-1-any.pkg.tar.zst
+edgepad --setup
+```
+
+To build locally instead, install the standard base-devel build tools if needed. Run the following from the source directory as your normal user.
 
 ```sh
 makepkg -si
