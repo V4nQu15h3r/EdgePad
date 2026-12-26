@@ -4,14 +4,15 @@ pkgver=3.2.0beta1
 pkgrel=1
 pkgdesc="Map single-finger touchpad edge swipes to desktop controls"
 arch=('any')
-# No upstream license has been selected. This recipe is for a local build.
+license=('GPL-3.0-only')
 depends=('python>=3.10' 'python-gobject' 'python-cairo' 'python-pyudev'
          'gtk4' 'libadwaita>=1.4' 'libevdev' 'wireplumber' 'acl' 'sudo' 'systemd>=254')
 optdepends=('wmctrl: switch workspaces under Xfce on X11')
-source=('edgepad.py' 'stage.py' 'README.md')
-sha256sums=('8643c9b8288fa13311b077b1d0f33f0303a2b21fbd39b24f76df087048ff8971'
-            '843a8cd1977cbdb32c1d6248ab7ae18459ab2b5af479dc28aa7ffd9d2baaf207'
-            'f6130f6c87fbd5ddf4c8132dc58108272df3d8ccdd6b149a26093d1e5c9d1ea4')
+source=('edgepad.py' 'stage.py' 'README.md' 'LICENSE')
+sha256sums=('cf9a55c371a2e332fa0ae57d259dcd2f2f5bc03cff9f5ffa525db9cccea8187c'
+            '33a004157f0f782cdfa443aa7c34ceda82d570210e51139dd09d92aa44217747'
+            '4e05b1f922cc9bf61aece2be1dd03c5f2c54f3f03200aab827202b5d9ac240b4'
+            '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986')
 
 check() {
     cd "$srcdir"

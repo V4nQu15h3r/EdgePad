@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 EdgePad contributors
 """Stage only package-owned files. Neither install nor run the app here."""
 from pathlib import Path
 import runpy
@@ -19,6 +21,12 @@ def stage(root):
     put(f"usr/share/applications/{ident}.desktop", app["desktop_file"](path, False).encode())
     put(f"usr/share/icons/hicolor/scalable/apps/{ident}.svg", app["ICON_SVG"].encode())
     put("usr/share/doc/edgepad/README.md", Path("README.md").read_bytes())
+    notice = (
+        b"EdgePad\nCopyright (C) 2026 EdgePad contributors\n"
+        b"SPDX-License-Identifier: GPL-3.0-only\n"
+        b"Source: https://github.com/V4nQu15h3r/EdgePad\n\n"
+    )
+    put("usr/share/doc/edgepad/copyright", notice + Path("LICENSE").read_bytes())
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:

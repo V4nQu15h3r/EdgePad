@@ -50,7 +50,7 @@ jobs:
             pacman -Syu --noconfirm --needed python python-gobject python-cairo python-pyudev gtk4 libadwaita libevdev wireplumber acl sudo systemd
             useradd -m builder
             cd /home/builder
-            cp /sources/{PKGBUILD,edgepad.py,stage.py,README.md} .
+            cp /sources/{PKGBUILD,edgepad.py,stage.py,README.md,LICENSE} .
             runuser -u builder -- makepkg --clean --noconfirm
             pacman -U --noconfirm ./*.pkg.tar.zst
             runuser -u builder -- edgepad --demo
