@@ -1,4 +1,6 @@
 #!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 EdgePad contributors
 # EdgePad 3 • Linux desktop application
 """EdgePad 3.2 beta 1 • single-finger touchpad shortcuts for Linux.
 

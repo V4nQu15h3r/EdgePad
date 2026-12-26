@@ -125,3 +125,11 @@ Uninstall removes the per-user integrations and asks for admin access if needed 
 Run `bash tests/run.sh` in a Fedora GNOME development environment with the app dependencies, GJS, GNOME Shell schemas and desktop-file-utils. Add `--filter` for the optional libinput Lua simulations. The tests use temporary settings, simulated inputs and mocked desktop calls.
 
 If you try the beta, please include your distro, desktop version, X11 or Wayland, touchpad model and which gestures worked in a GitHub issue. Avoid sharing raw input recordings or personal identifiers.
+
+## License
+
+Copyright © 2026 EdgePad contributors.
+
+EdgePad is free software under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). You can use, study, modify and share it under those terms. EdgePad comes without a warranty.
+
+The Ubuntu, Kali and Arch packages include the full license in `/usr/share/doc/edgepad/copyright`.
