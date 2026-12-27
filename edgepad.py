@@ -752,12 +752,20 @@ class Desktop:
     def sessions(self):
         names = self.call("org.freedesktop.DBus", "/org/freedesktop/DBus",
                           "org.freedesktop.DBus", "ListNames")
-        players = {}
+        players, error = {}, None
         for name in sorted(n for n in names if n.startswith(MPRIS)):
             short = name[len(MPRIS):]
-            if self.player_filter and not short.casefold().startswith(self.player_filter.casefold()):
-                continue
-            players[name] = self.properties(name)
+            if self.player_filter:
+                if not short.casefold().startswith(self.player_filter.casefold()):
+                    continue
+            elif short == "playerctld":
+                continue  # Mirrors another player, so it would look like a second one.
+            try:
+                players[name] = self.properties(name)
+            except RuntimeError as exc:
+                error = exc  # One unresponsive player must not block the others.
+        if error and not players:
+            raise error
         return players
 
     def media_target(self, gesture_id, seek):

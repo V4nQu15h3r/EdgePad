@@ -152,6 +152,8 @@ class FakeBus:
         self.track='/m/a'
         self.pos=2_000_000
         self.status='Playing'
+        self.players=['chromium.instance102']
+        self.broken=()
 
     def call_sync(self,name,path,iface,method,args,reply,flags,timeout,can):
         V=GLib.Variant
@@ -159,12 +161,14 @@ class FakeBus:
         if method=='GetActive':
             return V('(b)',(self.locked,))
         if method=='ListNames':
-            return V('(as)',(['org.gnome.Shell',e.MPRIS+'chromium.instance102'],))
+            return V('(as)',(['org.gnome.Shell',*(e.MPRIS+p for p in self.players)],))
         if method=='Get':
             panel=dict(connector=V('s','eDP-1'),active=V('b',True),min=V('i',20),
                        max=V('i',1020),value=V('i',self.value))
             return V('(v)',(V('(uaa{sv})',(20,[{'connector':V('s','DP-5')},panel])),))
         if method=='GetAll':
+            if name[len(e.MPRIS):] in self.broken:
+                raise GLib.Error('Timeout was reached')
             return V('(a{sv})',({'CanSeek':V('b',self.can_seek),'CanControl':V('b',True),
                'PlaybackStatus':V('s',self.status),'Position':V('x',self.pos),
                'Metadata':V('a{sv}',{'mpris:length':V('x',60_000_000),'mpris:trackid':V('o',self.track)})},))
@@ -223,6 +227,22 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(self.d.sessions(),{})
         self.d.player_filter='Chromium'
         self.assertEqual(len(self.d.sessions()),1)
+
+    def test_playerctld_is_not_a_second_player(self):
+        self.bus.players.append('playerctld')
+        self.d.apply(1,'seek',5)
+        self.assertEqual(self.bus.calls[-1][:2],(e.MPRIS+'chromium.instance102','Seek'))
+        self.d.player_filter='playerctld'
+        self.assertEqual(list(self.d.sessions()),[e.MPRIS+'playerctld'])
+
+    def test_unresponsive_player_does_not_block_others(self):
+        self.bus.players.insert(0,'broken')
+        self.bus.broken=('broken',)
+        self.d.apply(1,'seek',5)
+        self.assertEqual(self.bus.calls[-1][:2],(e.MPRIS+'chromium.instance102','Seek'))
+        self.bus.players=['broken']
+        with self.assertRaisesRegex(RuntimeError,'Timeout'):
+            self.d.sessions()
 
     def test_backlight_in_both_directions(self):
         for value,delta,target in [(520,4,560),(520,-4,480),(95,-12,70),(1000,12,1020)]:
