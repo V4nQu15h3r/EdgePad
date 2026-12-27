@@ -36,11 +36,11 @@ The demo uses synthetic coordinates. It does not open the touchpad or change set
 | Fedora Workstation | GNOME 51 | Source installer | Original development environment. Beta tests run on Fedora |
 | Ubuntu 24.04 and 26.04 | GNOME | Debian package or source | 86 Python tests, GNOME JS checks and package build passed on 24.04. 26.04 is untested |
 | Kali Rolling | Xfce on X11 or GNOME | Same Debian package or source | Package installation and demo passed in a Kali container |
-| Arch Linux | GNOME or Xfce on X11 | Arch package, local PKGBUILD or source | Native build, installation and demo passed in an Arch container |
+| Arch Linux | GNOME, KDE Plasma 6 or Xfce on X11 | Arch package, local PKGBUILD or source | Native build, installation and demo passed in an Arch container |
 
 The [automated checks](https://github.com/V4nQu15h3r/EdgePad/actions/workflows/build.yml) use simulated input. Real touchpads and live desktop sessions on Ubuntu, Kali and Arch still need testing.
 
-GNOME Shell 46–51 are declared targets for the extension. Desktop APIs vary across releases. Xfce uses system notifications and can switch workspaces through wmctrl on X11. For other sessions, stick to the demo. KDE, virtual mice and external trackpads are outside the current beta.
+GNOME Shell 46–51 are declared targets for the extension. Desktop APIs vary across releases. Xfce uses system notifications and can switch workspaces through wmctrl on X11. KDE Plasma uses its own pop-ups, brightness service and virtual desktops, with no extension to install. For other sessions, stick to the demo. Virtual mice and external trackpads are outside the current beta.
 
 **Hardware check.** Use a real laptop with exactly one internal type-B multitouch pad. EdgePad requires udev to identify it as an internal touchpad and report both dimensions at 40 mm or more. Setup stops if identification is uncertain. The desktop needs a graphical user session, GTK 4, libadwaita 1.4+, systemd/udev 254+, PipeWire and WirePlumber. The desktop or logind must expose a controllable backlight.
 

@@ -36,8 +36,8 @@ if (( dry )); then
     exit
 fi
 case ":${desktop^^}:" in
-  *:GNOME:*|*:XFCE:*|*:XFCE4:*) ;;
-  *) echo 'Run from GNOME or Xfce.' >&2; exit 1 ;;
+  *:GNOME:*|*:KDE:*|*:XFCE:*|*:XFCE4:*) ;;
+  *) echo 'Run from GNOME, KDE Plasma or Xfce.' >&2; exit 1 ;;
 esac
 if [[ -f /usr/lib/edgepad/edgepad.py ]]; then
     echo "The packaged app is already installed. Run edgepad --setup instead." >&2; exit 1

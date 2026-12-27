@@ -19,7 +19,7 @@ class Portability(unittest.TestCase):
         self.d.call = MagicMock()
 
     def test_detect_desktops(self):
-        for value, kind in [('ubuntu:GNOME','gnome'),('GNOME','gnome'),('Xfce','xfce'),('KDE','other')]:
+        for value, kind in [('ubuntu:GNOME','gnome'),('GNOME','gnome'),('Xfce','xfce'),('KDE','kde'),('sway','other')]:
             with patch.dict(os.environ, XDG_CURRENT_DESKTOP=value):
                 self.assertEqual(e.desktop_kind(),kind)
 
@@ -59,6 +59,39 @@ class Portability(unittest.TestCase):
             with patch.dict(os.environ,XDG_SESSION_TYPE="wayland"), self.assertRaises(RuntimeError):
                 e.x11_workspace(1)
             self.assertEqual(run.call_count,1)
+
+    def test_kde_workspaces(self):
+        state={'desktops':[(1,'b','Two'),(0,'a','One')],'current':'a'}
+        def call(name,path,iface,method,sig='()',args=()):
+            if method=='Set':
+                state['current']=args[2]
+            return state.get(args[1])
+        self.d.call=call
+        self.d.locked=lambda:False
+        self.d.glib=SimpleNamespace(Variant=lambda sig,v:v)
+        with patch.dict(os.environ,XDG_CURRENT_DESKTOP='KDE'):
+            for step,shown in [(-1,1),(1,2),(1,2),(-1,1)]:
+                self.assertEqual(self.d.apply(1,'workspace',step),('workspace',shown))
+
+    def test_kde_brightness(self):
+        displays={'display0':dict(IsInternal=False,MaxBrightness=100,Brightness=9),
+                  'display1':dict(IsInternal=True,MaxBrightness=1000,Brightness=500)}
+        def call(name,path,iface,method,sig='()',args=()):
+            if method=='Get':
+                return list(displays)
+            return displays[path.rsplit('/',1)[1]] if method=='GetAll' else None
+        self.d.call=MagicMock(side_effect=call)
+        with patch.dict(os.environ,XDG_CURRENT_DESKTOP='KDE'):
+            self.assertEqual(self.d.brightness(-10),('brightness',40))
+        self.assertEqual(self.d.call.call_args.args,(e.KBRIGHT,e.KBRIGHT_PATH+'/display1',
+                         e.KBRIGHT+'.Display','SetBrightness','(iu)',(400,1)))
+
+    def test_kde_feedback(self):
+        with patch.dict(os.environ,XDG_CURRENT_DESKTOP='KDE'):
+            for kind,value,method,args in [('brightness',40,'brightnessChanged',(40,)),
+                                           ('seek',-5,'showText',(e.ICONS['seek'],'Seek   -5 s'))]:
+                self.d.show(kind,value)
+                self.assertEqual(self.d.call.call_args.args[3::2],(method,args))
 
     def test_xfce_no_shell_settings(self):
         with patch.object(e,'set_osd',side_effect=AssertionError('unexpected GNOME change')):

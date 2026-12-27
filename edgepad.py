@@ -436,7 +436,7 @@ def remove_access():
 
 def setup_application():
     if desktop_kind() == "other":
-        raise RuntimeError("Run setup from GNOME or Xfce. Try --demo for a simulated preview.")
+        raise RuntimeError("Run setup from GNOME, KDE Plasma or Xfce. Try --demo for a simulated preview.")
     if PACKAGED and APP_ENTRY.exists():
         raise RuntimeError("Remove the old per-user copy first to avoid duplicate launchers.")
     if not PACKAGED and Path("/usr/lib/edgepad/edgepad.py").is_file():
@@ -624,12 +624,19 @@ SESSION = LOGIND + ".Session"
 SESSION_PATH = "/org/freedesktop/login1/session/auto"
 BACKLIGHT = Path("/sys/class/backlight")
 WMCTRL = "/usr/bin/wmctrl"
+KWIN = "org.kde.KWin"
+KDESKTOPS = KWIN + ".VirtualDesktopManager"
+KBRIGHT = "org.kde.ScreenBrightness"
+KBRIGHT_PATH = "/org/kde/ScreenBrightness"
+KOSD = "org.kde.osdService"
 
 
 def desktop_kind():
     names = set(os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":"))
     if "GNOME" in names:
         return "gnome"
+    if "KDE" in names:
+        return "kde"
     if "XFCE" in names or "XFCE4" in names:
         return "xfce"
     return "other"
@@ -637,7 +644,7 @@ def desktop_kind():
 
 def x11_workspace(delta):
     if desktop_kind() != "xfce" or os.environ.get("XDG_SESSION_TYPE") != "x11":
-        raise RuntimeError("Workspace switching needs Xfce on X11 or EdgePad Controls on GNOME.")
+        raise RuntimeError("Workspace switching needs KDE Plasma, Xfce on X11 or EdgePad Controls on GNOME.")
     result = subprocess.run([WMCTRL, "-d"], text=True, capture_output=True, timeout=1)
     rows = [s.split()[:2] for s in result.stdout.splitlines()]
     rows = [(int(i), mark) for i, mark in rows if i.isdecimal()] if all(len(s)==2 for s in rows) else []
@@ -717,7 +724,39 @@ class Desktop:
                 return self.mutter_panel()
             except RuntimeError:
                 pass
+        if desktop_kind() == "kde":
+            try:
+                return self.kde_panel()
+            except RuntimeError:
+                pass
         return system_panel()
+
+    def get(self, name, path, iface, prop):
+        return self.call(name, path, PROPS, "Get", "(ss)", (iface, prop))
+
+    def kde_panel(self):
+        """Ask PowerDevil, so Plasma's own slider stays in step."""
+        for display in self.get(KBRIGHT, KBRIGHT_PATH, KBRIGHT, "DisplaysDBusNames"):
+            path = f"{KBRIGHT_PATH}/{display}"
+            p = self.call(KBRIGHT, path, PROPS, "GetAll", "(s)", (KBRIGHT+".Display",))
+            if p.get("IsInternal") and p.get("MaxBrightness", 0) > 0 and "Brightness" in p:
+                return "kde", dict(connector=display, path=path, value=p["Brightness"],
+                                   min=0, max=p["MaxBrightness"])
+        raise RuntimeError("Plasma does not report an adjustable laptop panel.")
+
+    def kde_workspace(self, delta):
+        path = "/VirtualDesktopManager"
+        # Each row is (position, id, name).
+        ids = [row[1] for row in sorted(self.get(KWIN, path, KDESKTOPS, "desktops"))]
+        current = self.get(KWIN, path, KDESKTOPS, "current")
+        if current not in ids:
+            raise RuntimeError("Could not identify the active virtual desktop.")
+        index = ids.index(current)
+        target = max(0, min(len(ids)-1, index + (1 if delta > 0 else -1)))
+        if target != index:
+            self.call(KWIN, path, PROPS, "Set", "(ssv)",
+                      (KDESKTOPS, "current", self.glib.Variant("s", ids[target])))
+        return target + 1
 
     def mutter_panel(self):
         serial, panels = self.call(DISPLAY, DISPLAY_PATH, PROPS, "Get",
@@ -740,6 +779,9 @@ class Desktop:
         if target != p["value"] and serial is None:
             self.call(LOGIND, SESSION_PATH, SESSION, "SetBrightness",
                       "(ssu)", ("backlight", p["connector"], target))
+        elif target != p["value"] and serial == "kde":
+            # 1 suppresses Plasma's popup. show() displays it if feedback is on.
+            self.call(KBRIGHT, p["path"], KBRIGHT+".Display", "SetBrightness", "(iu)", (target, 1))
         elif target != p["value"]:
             self.call(DISPLAY, DISPLAY_PATH, DISPLAY, "SetBacklight",
                       "(usi)", (serial, p["connector"], target))
@@ -766,6 +808,17 @@ class Desktop:
                 error = exc  # One unresponsive player must not block the others.
         if error and not players:
             raise error
+        # Plasma Browser Integration repeats the browser's own player and names its process.
+        proxies = {name: p["Metadata"]["kde:pid"] for name, p in players.items()
+                   if p.get("Metadata", {}).get("kde:pid")}
+        for name in [n for n in players if n not in proxies] if proxies else ():
+            try:
+                pid = self.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                                "GetConnectionUnixProcessID", "(s)", (name,))
+            except RuntimeError:
+                continue
+            if pid in proxies.values():
+                del players[name]
         return players
 
     def media_target(self, gesture_id, seek):
@@ -820,6 +873,8 @@ class Desktop:
         if self.locked():
             raise RuntimeError("Session is locked.")
         if edge == "workspace":
+            if desktop_kind() == "kde":
+                return "workspace", self.kde_workspace(delta)
             if desktop_kind() != "gnome":
                 return "workspace", x11_workspace(delta)
             try:
@@ -868,6 +923,16 @@ class Desktop:
             except RuntimeError:
                 self.retry_osd = time.monotonic() + 2
         msg = feedback_label(kind, value)
+        if desktop_kind() == "kde":
+            method, sig, args = "showText", "(ss)", (ICONS[kind], msg)
+            if kind in ("volume", "muted", "brightness"):
+                method = "brightnessChanged" if kind == "brightness" else "volumeChanged"
+                sig, args = "(i)", (0 if kind == "muted" else value,)
+            try:
+                self.call("org.kde.plasmashell", "/org/kde/osdService", KOSD, method, sig, args)
+                return
+            except RuntimeError:
+                pass  # Fall back to a notification.
         hints = {"transient": self.glib.Variant("b", True),
                  "suppress-sound": self.glib.Variant("b", True)}
         if kind in ("volume","brightness"):
@@ -1260,7 +1325,7 @@ def desktop_file(script, background=True):
     return ('[Desktop Entry]\nType=Application\nName=EdgePad\n'
             f'Icon={APP_ID}\nComment=Adjust touchpad edge controls\n'
             f'Exec=/usr/bin/python3 -I "{escaped}" {options}\n'
-            'OnlyShowIn=GNOME;XFCE;\nTerminal=false\nCategories=Settings;HardwareSettings;\n'
+            'OnlyShowIn=GNOME;KDE;XFCE;\nTerminal=false\nCategories=Settings;HardwareSettings;\n'
             'Keywords=touchpad;swipe;brightness;volume;workspace;\n'
             'X-EdgePad-Owner=edgepad-v3\n')
 
@@ -1333,7 +1398,8 @@ def install_application(enable=True):
                 write_atomic(SAVED_LOGIN,OLD_LOGIN.read_text())
                 OLD_LOGIN.unlink()
             set_login(True)
-            status = set_osd(True) if desktop_kind() == "gnome" else "Desktop notifications enabled."
+            status = set_osd(True) if desktop_kind() == "gnome" else (
+                "Plasma controls enabled." if desktop_kind() == "kde" else "Desktop notifications enabled.")
             return ("EdgePad 3 installed. "+status+"\n"
                     "Open EdgePad from Applications to test the dials or change gestures.")
         if SAVED_LOGIN.exists() and not OLD_LOGIN.exists():
@@ -1579,7 +1645,8 @@ def launch_gui(prefs, autostart=False):
             self.left.connect("notify::selected",self.refresh)
             self.options.add(self.left)
             self.feedback = Adw.SwitchRow(title="Show feedback",active=prefs.feedback,
-                subtitle="Show volume and brightness dials" if self.gnome else "Show desktop notifications")
+                subtitle="Show volume and brightness dials" if self.gnome else
+                         "Show Plasma pop-ups" if desktop_kind() == "kde" else "Show desktop notifications")
             self.options.add(self.feedback)
             self.player = Adw.EntryRow(title="Player prefix • blank for automatic",text=prefs.player)
             self.options.add(self.player)
@@ -1672,6 +1739,9 @@ def launch_gui(prefs, autostart=False):
             return False
 
         def bridge_status(self):
+            if desktop_kind() == "kde":
+                self.bridge_label.set_label("KDE Plasma controls available")
+                return False
             if not self.gnome:
                 available = desktop_kind()=="xfce" and os.environ.get("XDG_SESSION_TYPE")=="x11" and Path(WMCTRL).is_file()
                 self.bridge_label.set_label("Xfce workspaces available" if available else
@@ -2014,6 +2084,11 @@ def main():
     print("Desktop    ", desktop_kind(), os.environ.get("XDG_SESSION_TYPE","unknown"))
     if desktop_kind() == "gnome":
         print("GNOME       Controls active" if desktop.connected() else "GNOME       Controls offline. Sign in again after setup.")
+    elif desktop_kind() == "kde":
+        try:
+            print("Workspaces ", len(desktop.get(KWIN, "/VirtualDesktopManager", KDESKTOPS, "desktops")), "Plasma desktops")
+        except RuntimeError as exc:
+            print("Workspaces ", exc)
     else:
         print("Workspaces ", "Xfce X11 ready" if desktop_kind()=="xfce" and os.environ.get("XDG_SESSION_TYPE")=="x11" and Path(WMCTRL).is_file() else "Choose a media action for the left edge.")
     print(f"Defaults    {prefs.band} mm strips   Left • {LEFT_NAMES[LEFT.index(prefs.left)]}")

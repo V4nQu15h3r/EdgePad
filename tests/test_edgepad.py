@@ -154,6 +154,7 @@ class FakeBus:
         self.status='Playing'
         self.players=['chromium.instance102']
         self.broken=()
+        self.proxy=None
 
     def call_sync(self,name,path,iface,method,args,reply,flags,timeout,can):
         V=GLib.Variant
@@ -169,9 +170,12 @@ class FakeBus:
         if method=='GetAll':
             if name[len(e.MPRIS):] in self.broken:
                 raise GLib.Error('Timeout was reached')
+            extra={'kde:pid':V('i',77)} if self.proxy and name.endswith(self.proxy) else {}
             return V('(a{sv})',({'CanSeek':V('b',self.can_seek),'CanControl':V('b',True),
                'PlaybackStatus':V('s',self.status),'Position':V('x',self.pos),
-               'Metadata':V('a{sv}',{'mpris:length':V('x',60_000_000),'mpris:trackid':V('o',self.track)})},))
+               'Metadata':V('a{sv}',{'mpris:length':V('x',60_000_000),'mpris:trackid':V('o',self.track),**extra})},))
+        if method=='GetConnectionUnixProcessID':
+            return V('(u)',(77 if 'brave' in args.unpack()[0] else 5,))
         if method in ('Seek','SetBacklight'):
             return V('()',())
         raise ValueError(method)
@@ -234,6 +238,18 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(self.bus.calls[-1][:2],(e.MPRIS+'chromium.instance102','Seek'))
         self.d.player_filter='playerctld'
         self.assertEqual(list(self.d.sessions()),[e.MPRIS+'playerctld'])
+
+    def test_plasma_browser_integration_replaces_its_browser(self):
+        self.bus.players=['brave.instance77','plasma-browser-integration']
+        with self.assertRaisesRegex(RuntimeError,'Multiple'):
+            self.d.apply(1,'seek',5)
+        self.bus.proxy='plasma-browser-integration'
+        self.d.apply(2,'seek',5)
+        self.assertEqual(self.bus.calls[-1][:2],(e.MPRIS+'plasma-browser-integration','Seek'))
+        self.bus.players.append('vlc')
+        self.assertEqual(len(self.d.sessions()),2)
+        self.d.player_filter='brave'
+        self.assertEqual(list(self.d.sessions()),[e.MPRIS+'brave.instance77'])
 
     def test_unresponsive_player_does_not_block_others(self):
         self.bus.players.insert(0,'broken')
