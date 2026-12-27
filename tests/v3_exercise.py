@@ -1,4 +1,4 @@
-import ast,sys,os,unittest
+import ast,signal,sys,os,unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from pathlib import Path
@@ -10,8 +10,9 @@ def body(node,name): return next(n for n in node.body if getattr(n,"name","")==n
 panel=body(ui,"Panel")
 class Lifecycle(unittest.TestCase):
     def setUp(self):
-        self.state=dict(Panel=MagicMock(),Desktop=MagicMock(),autostart=True)
-        for obj,key in ((ui,'activate'),(ui,'shutting_down'),(panel,'when_ready'),(panel,'close_panel'),(panel,'quit_app')):
+        self.state=dict(signal=signal,save_prefs=MagicMock(),FILTER=MagicMock(),Panel=MagicMock(),Desktop=MagicMock(),autostart=True)
+        for obj,key in ((ui,'activate'),(ui,'shutting_down'),(panel,'when_ready'),(panel,'close_panel'),(panel,'quit_app'),
+                         (panel,'finished'),(panel,'received'),(panel,'save'),(panel,'stop'),(panel,'tray_clicked')):
             exec(compile(ast.Module([body(obj,key)],type_ignores=[]),'app.py','exec'),self.state)
         self.app=SimpleNamespace(hold=MagicMock())
     def test_no_window_until_second_activation(self):
@@ -38,6 +39,47 @@ class Lifecycle(unittest.TestCase):
         self.assertFalse(self.state['when_ready'](win))
         win.start.assert_called_once_with(True)
         win.present.assert_not_called()
+    def window(self,**kw):
+        win=MagicMock(closing=False,restart=False,mode='Live',**kw)
+        win.stop.side_effect=lambda restart=False:self.state['stop'](win,restart)
+        win.try_call.side_effect=lambda fn:fn()
+        return win
+    def test_tray_follows_live(self):
+        proc=MagicMock()
+        win=self.window(proc=proc)
+        self.state['received'](win,proc,'PREVIEW • prints gestures only')
+        win.tray.show.assert_not_called()
+        self.state['received'](win,proc,'LIVE • controls enabled')
+        win.tray.show.assert_called_once()
+        self.state['finished'](win,proc,0)
+        win.tray.hide.assert_called_once()
+    def test_save_applies_to_live(self):
+        proc=MagicMock()
+        proc.poll.return_value=None
+        win=self.window(proc=proc)
+        win.start.side_effect=lambda live:setattr(win,'proc',object())
+        self.assertEqual(self.state['save'](win),'Settings applied')
+        proc.terminate.assert_called_once()
+        self.state['finished'](win,proc,0)
+        win.start.assert_called_once_with(True)
+        win.tray.hide.assert_not_called()
+        self.assertFalse(win.restart)
+    def test_failed_restart_hides_tray(self):
+        proc=MagicMock()
+        win=self.window(proc=proc)
+        win.restart=True
+        self.state['finished'](win,proc,1)
+        win.start.assert_not_called()
+        win.tray.hide.assert_called_once()
+    def test_tray_click(self):
+        win=self.window()
+        win.get_visible.return_value=False
+        self.state['tray_clicked'](win,'token')
+        win.set_startup_id.assert_called_once_with('token')
+        win.present.assert_called_once()
+        win.get_visible.return_value=win.is_active.return_value=True
+        self.state['tray_clicked'](win,'')
+        win.close_panel.assert_called_once()
     def test_close_hides(self):
         win=MagicMock(mode="Live")
         self.assertTrue(self.state['close_panel'](win))

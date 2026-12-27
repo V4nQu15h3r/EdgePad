@@ -91,7 +91,7 @@ For Xfce workspace switching, install the optional `wmctrl` package. The local r
 1. On GNOME, sign out and back in to load EdgePad Controls. Check that user extensions are enabled.
 2. Open **EdgePad** from Applications. If it is already live, press **Stop**.
 3. Use **Preview** to check each swipe without changing your desktop. Press **Stop**, adjust the settings, then **Save** and **Start live**.
-4. Close the window to keep gestures running. **Quit** ends the session. Start at login is configurable.
+4. Close the window to keep gestures running. A tray icon appears while gestures are live. Click it to open the settings, and press **Save** to apply changes straight away. GNOME has no tray by default, so open EdgePad from Applications there. **Quit** ends the session. Start at login is configurable.
 
 ## What gets access?
 

@@ -1313,6 +1313,84 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" v
 """
 
 
+# Desktops recolour a symbolic icon to suit a light or dark panel.
+TRAY_ICON = "edgepad-tray-symbolic"
+TRAY_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="122 143 1010 1010">
+<style id="current-color-scheme" type="text/css">.ColorScheme-Text { color:#232629; }</style>
+<path class="ColorScheme-Text" fill="currentColor" fill-rule="evenodd" d="M610 373L560 343Q545 335 530 343L301 469 145 793 265 673 542 607H610ZM652 373L700 343Q715 335
+730 343L955 469 1110 796 990 677 716 607H652ZM155 834L277 711 542 650H708L977 711 1098 834 967
+957Q963 960 957 960H296Q290 960 286 957ZM405 772Q377 775 377 804L390 835Q400 857 420 857H833Q855
+857 865 832L877 804Q877 775 849 772Z"/></svg>
+"""
+SNI = "org.kde.StatusNotifierItem"
+SNI_WATCHER = "org.kde.StatusNotifierWatcher"
+SNI_XML = f"""<node><interface name="{SNI}">
+<property name="Category" type="s" access="read"/><property name="Id" type="s" access="read"/>
+<property name="Title" type="s" access="read"/><property name="Status" type="s" access="read"/>
+<property name="IconName" type="s" access="read"/><property name="IconThemePath" type="s" access="read"/>
+<property name="ItemIsMenu" type="b" access="read"/><property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+<method name="Activate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="SecondaryActivate"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="ContextMenu"><arg type="i" direction="in"/><arg type="i" direction="in"/></method>
+<method name="Scroll"><arg type="i" direction="in"/><arg type="s" direction="in"/></method>
+<method name="ProvideXdgActivationToken"><arg type="s" direction="in"/></method>
+</interface></node>"""
+
+
+class Tray:
+    """A tray icon that exists only between show() and hide().
+
+    Without a tray, such as plain GNOME, nothing appears and nothing fails.
+    """
+    def __init__(self, clicked):
+        from gi.repository import Gio, GLib
+        self.gio, self.clicked = Gio, clicked
+        self.token = ""
+        self.owner = self.watch = self.count = 0
+        runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+        self.icons = runtime/"edgepad-icons"
+        text = GLib.Variant
+        self.props = {"Category":text("s","Hardware"), "Id":text("s","edgepad"), "Title":text("s","EdgePad"),
+                      "Status":text("s","Active"), "IconName":text("s",TRAY_ICON),
+                      "IconThemePath":text("s",str(self.icons)), "ItemIsMenu":text("b",False),
+                      "ToolTip":text("(sa(iiay)ss)",(TRAY_ICON,[],"EdgePad","Gestures are on. Click for settings."))}
+        self.args = lambda name: text("(s)",(name,))
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.bus.register_object("/StatusNotifierItem", Gio.DBusNodeInfo.new_for_xml(SNI_XML).interfaces[0],
+                                 self.method, lambda *a: self.props[a[4]], None)
+
+    def method(self, _bus, _sender, _path, _iface, name, args, call):
+        call.return_value(None)
+        if name == "ProvideXdgActivationToken":
+            self.token = args.unpack()[0]
+        elif name != "Scroll":
+            token, self.token = self.token, ""
+            self.clicked(token)
+
+    def show(self):
+        if self.owner:
+            return
+        write_atomic(self.icons/(TRAY_ICON+".svg"), TRAY_SVG)
+        self.count += 1
+        name = f"{SNI}-{os.getpid()}-{self.count}"
+        def register(*_):
+            self.bus.call(SNI_WATCHER, "/StatusNotifierWatcher", SNI_WATCHER, "RegisterStatusNotifierItem",
+                          self.args(name), None, self.gio.DBusCallFlags.NO_AUTO_START, 2000, None, None)
+        def acquired(*_):
+            # Also runs again if the desktop panel restarts.
+            if self.owner and not self.watch:
+                self.watch = self.gio.bus_watch_name_on_connection(self.bus, SNI_WATCHER, 0, register, None)
+        self.owner = self.gio.bus_own_name_on_connection(self.bus, name, 0, acquired, None)
+
+    def hide(self):
+        # Giving up the name removes the icon.
+        if self.watch:
+            self.gio.bus_unwatch_name(self.watch)
+        if self.owner:
+            self.gio.bus_unown_name(self.owner)
+        self.owner = self.watch = 0
+
+
 def desktop_file(script, background=True):
     path = str(script)
     if any(c in path for c in '\n\r\t'):
@@ -1583,8 +1661,9 @@ def launch_gui(prefs, autostart=False):
         def __init__(self, app):
             super().__init__(application=app,title="EdgePad",default_width=648,default_height=855)
             self.proc = None
-            self.closing = False
+            self.closing = self.restart = False
             self.timer = 0
+            self.tray = Tray(self.tray_clicked)
             self.finger = None
             self.active_edge = self.message = ""
             self.gnome = desktop_kind() == "gnome"
@@ -1651,7 +1730,7 @@ def launch_gui(prefs, autostart=False):
             self.player = Adw.EntryRow(title="Player prefix • blank for automatic",text=prefs.player)
             self.options.add(self.player)
             integrations = Adw.PreferencesGroup(title="Desktop integration",
-                description="Close the live window to keep gestures running. Open EdgePad from Applications to return. Quit stops it for this session.")
+                description="Close the live window to keep gestures running. Return from the tray icon, if your desktop has a tray, or from Applications. Quit stops it for this session.")
             self.body.append(integrations)
             if not APP_SCRIPT.is_file():
                 setup = Adw.ActionRow(title="Install EdgePad",subtitle="Add the app and background startup for your account.")
@@ -1862,6 +1941,9 @@ def launch_gui(prefs, autostart=False):
         def save(self):
             p = self.snapshot()
             save_prefs(p)
+            if self.proc and self.mode=="Live":
+                self.stop(restart=True)
+                return "Settings applied"
             if FILTER.exists() and FILTER.read_text()!=filter_code(p):
                 return "Saved. Update the cursor filter to match your changes."
             return "Gesture settings saved"
@@ -1893,8 +1975,10 @@ def launch_gui(prefs, autostart=False):
             self.bridge_status()
 
         def running(self,active):
-            for w in (self.preview,self.live,self.options,self.save_btn,self.update,*self.tools.values()):
+            for w in (self.preview,self.live,self.update,*self.tools.values()):
                 w.set_sensitive(not active)
+            for w in (self.options,self.save_btn):  # Saving applies changes to live gestures.
+                w.set_sensitive(not active or self.mode=="Live")
             self.stop_btn.set_sensitive(active)
             if hasattr(self,"setup_btn"):
                 self.setup_btn.set_sensitive(not active and not APP_SCRIPT.exists())
@@ -1930,6 +2014,8 @@ def launch_gui(prefs, autostart=False):
                 self.pad.queue_draw()
                 self.fade()
             elif line:
+                if line.startswith("LIVE "):
+                    self.tray.show()
                 self.status.set_label(f"{self.mode}  ·  {line[:210]}")
             return False
 
@@ -1937,19 +2023,36 @@ def launch_gui(prefs, autostart=False):
             if proc is self.proc and not self.closing:
                 self.proc = None
                 self.running(False)
+                if self.restart and code in (0,-signal.SIGTERM):
+                    self.restart = False
+                    self.try_call(lambda:self.start(True))
+                    if self.proc:
+                        return False
+                self.tray.hide()
                 if code and not self.get_visible():
                     self.present()
                 if code in (0,-signal.SIGTERM):
                     self.status.set_label("Stopped. You can change the settings now.")
             return False
 
-        def stop(self):
+        def tray_clicked(self,token):
+            if self.get_visible() and self.is_active():
+                self.close_panel()
+                return
+            if token:
+                self.set_startup_id(token)  # Lets Wayland raise the window.
+            self.bridge_status()
+            self.present()
+
+        def stop(self,restart=False):
+            self.restart = restart
             if self.proc and self.proc.poll() is None:
                 self.proc.terminate()
                 self.status.set_label("Stopping…")
 
         def quit_app(self,*args):
             self.closing = True
+            self.tray.hide()
             self.stop()
             self.get_application().quit()
 
